@@ -57,3 +57,9 @@ def extract(name):
         frappe.db.rollback()
         doc.db_set({"status": "Failed", "error_message": str(e)})
     frappe.db.commit()
+
+
+@frappe.whitelist()
+def start(name):
+    frappe.has_permission(DOCTYPE, "write", name, throw=True)
+    frappe.enqueue("suraj_pdf.extraction.extract", queue="long", name=name)
