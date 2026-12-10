@@ -11,7 +11,8 @@
   "invoice_number",
   "invoice_date",
   "total_amount",
-  "extracted_json"
+  "extracted_json",
+  "error_message"
  ],
  "fields": [
   {
@@ -22,10 +23,11 @@
    "reqd": 1
   },
   {
+   "default": "Pending",
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Pending\nCompleted\nFailed"
+   "options": "Pending\nExtracting\nExtracted\nFailed"
   },
   {
    "fieldname": "supplier_name",
@@ -53,13 +55,19 @@
    "label": "Extracted JSON",
    "options": "JSON\n",
    "read_only": 1
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Small Text",
+   "label": "Error Message",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-10 16:18:33.456358",
- "modified_by": "Administrator",
+ "modified": "2026-12-10 17:15:45.032557",
+ "modified_by": "workforsurajsp@gmail.com",
  "module": "pdf dev",
  "name": "Invoice PDF",
  "owner": "workforsurajsp@gmail.com",
