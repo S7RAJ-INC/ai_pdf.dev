@@ -45,6 +45,12 @@ def extract(name):
 	except Exception as e:
 		frappe.db.rollback()
 		doc.db_set({"status": "Failed", "error_message": str(e)})
+	frappe.publish_realtime(
+		"invoice_pdf_extracted",
+		{"name": name},
+		user=frappe.session.user,
+		after_commit=True,
+	)
 
 
 @frappe.whitelist(methods=["POST"])
