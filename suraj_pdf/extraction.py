@@ -1,6 +1,7 @@
 import json
 
 import frappe
+from frappe import _
 from frappe.utils import flt, getdate
 from pypdf import PdfReader
 
@@ -18,7 +19,7 @@ def read_pdf(file_url):
 	path = frappe.get_doc("File", {"file_url": file_url}).get_full_path()
 	text = "\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
 	if not text.strip():
-		frappe.throw("No text found. Scanned PDFs are not supported yet.")
+		frappe.throw(_("No text found. Scanned PDFs are not supported yet."))
 	return text
 
 
@@ -44,10 +45,9 @@ def extract(name):
 	except Exception as e:
 		frappe.db.rollback()
 		doc.db_set({"status": "Failed", "error_message": str(e)})
-	frappe.db.commit()
 
 
-@frappe.whitelist()
-def start(name):
+@frappe.whitelist(methods=["POST"])
+def start(name: str):
 	frappe.has_permission(DOCTYPE, "write", name, throw=True)
 	frappe.enqueue("suraj_pdf.extraction.extract", queue="long", name=name)
