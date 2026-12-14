@@ -1,12 +1,12 @@
 import json
 
 import frappe
-import requests
 from frappe.utils import flt, getdate
 from pypdf import PdfReader
 
+from suraj_pdf import ai_providers
+
 DOCTYPE = "Invoice PDF"
-URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 PROMPT = """Extract these fields from the invoice text below.
 Reply with only a JSON object with the keys supplier_name, invoice_number,
 invoice_date (YYYY-MM-DD) and total_amount (number). Use null if missing.
@@ -23,19 +23,7 @@ def read_pdf(file_url):
 
 
 def ask_ai(text):
-	s = frappe.get_single("Pdf Extract Settings")
-	r = requests.post(
-		URL,
-		headers={"Authorization": f"Bearer {s.get_password('api_key')}"},
-		json={
-			"model": s.model,
-			"messages": [{"role": "user", "content": PROMPT + text}],
-			"max_tokens": 4000,
-		},
-		timeout=120,
-	)
-	r.raise_for_status()
-	reply = r.json()["choices"][0]["message"]["content"] or ""
+	reply = ai_providers.ask_ai(PROMPT + text)
 	return json.loads(reply[reply.find("{") : reply.rfind("}") + 1])
 
 
