@@ -8,6 +8,7 @@ from pypdf import PdfReader
 from suraj_pdf import ai_providers
 
 DOCTYPE = "Invoice PDF"
+MIN_TEXT_CHARS = 80
 PROMPT = """Extract these fields from the invoice text below.
 Reply with only a JSON object with the keys supplier_name, invoice_number,
 invoice_date (YYYY-MM-DD), total_amount (number) and items (a list of objects
@@ -25,16 +26,24 @@ def read_pdf(file_url):
 	return text
 
 
-def ask_ai(text):
-	reply = ai_providers.ask_ai(PROMPT + text)
+def ask_ai(text, images=None):
+	reply = ai_providers.ask_ai(PROMPT + text, images)
 	return json.loads(reply[reply.find("{") : reply.rfind("}") + 1])
+
+
+def extract_data(file_url):
+	path = frappe.get_doc("File", {"file_url": file_url}).get_full_path()
+	text = "\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
+	if len(text.strip()) >= MIN_TEXT_CHARS:
+		return ask_ai(text)
+	return ask_ai("", ai_providers.render_pages(path))
 
 
 def extract(name):
 	doc = frappe.get_doc(DOCTYPE, name)
 	doc.db_set("status", "Extracting", commit=True)
 	try:
-		data = ask_ai(read_pdf(doc.pdf_file))
+		data = extract_data(doc.pdf_file)
 		doc.supplier_name = data.get("supplier_name")
 		doc.invoice_number = data.get("invoice_number")
 		date = data.get("invoice_date")
