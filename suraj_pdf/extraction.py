@@ -11,7 +11,8 @@ DOCTYPE = "Invoice PDF"
 PROMPT = """Extract these fields from the invoice text below.
 Reply with only a JSON object with the keys supplier_name, invoice_number,
 invoice_date (YYYY-MM-DD), total_amount (number) and items (a list of objects
-with description, qty and rate as printed, before tax). Use null if missing.
+with description, qty and rate as printed, before tax) and tax_total (total tax
+amount, number). Use null if missing.
 
 """
 
@@ -99,6 +100,7 @@ def create_purchase_invoice(name: str):
 		invoice.append(
 			"items",
 			{
+				"item_code": get_item(description),
 				"item_name": description[:140],
 				"description": description,
 				"qty": flt(item.get("qty")) or 1,
@@ -108,6 +110,50 @@ def create_purchase_invoice(name: str):
 				"expense_account": expense_account,
 			},
 		)
+	tax_total = flt(json.loads(doc.extracted_json).get("tax_total"))
+	if tax_total:
+		tax_account = get_tax_account(company)
+		if not tax_account:
+			frappe.throw(_("No tax account found for {0}. Create an Account of type Tax.").format(company))
+		invoice.append(
+			"taxes",
+			{
+				"charge_type": "Actual",
+				"account_head": tax_account,
+				"description": "Tax (from invoice PDF)",
+				"tax_amount": tax_total,
+				"category": "Total",
+				"add_deduct_tax": "Add",
+			},
+		)
 	invoice.set_missing_values()
 	invoice.insert()
+	if doc.total_amount and abs(flt(invoice.grand_total) - flt(doc.total_amount)) > 0.05:
+		invoice.add_comment(
+			"Comment",
+			_("Total on the PDF is {0} but this draft totals {1}. Please check.").format(
+				doc.total_amount, invoice.grand_total
+			),
+		)
 	return invoice.name
+
+
+def get_item(description):
+	name = description[:140]
+	item = frappe.db.get_value("Item", {"item_name": name}) or frappe.db.get_value("Item", name)
+	if item:
+		return item
+	new_item = frappe.new_doc("Item")
+	new_item.item_code = name
+	new_item.item_name = name
+	new_item.item_group = frappe.db.get_single_value("Stock Settings", "item_group") or "All Item Groups"
+	new_item.stock_uom = "Nos"
+	new_item.is_stock_item = 0
+	new_item.insert()
+	return new_item.name
+
+
+def get_tax_account(company):
+	return frappe.db.get_value(
+		"Account", {"company": company, "account_type": "Tax", "is_group": 0, "disabled": 0}
+	)
