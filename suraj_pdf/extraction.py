@@ -10,7 +10,8 @@ from suraj_pdf import ai_providers
 DOCTYPE = "Invoice PDF"
 PROMPT = """Extract these fields from the invoice text below.
 Reply with only a JSON object with the keys supplier_name, invoice_number,
-invoice_date (YYYY-MM-DD) and total_amount (number). Use null if missing.
+invoice_date (YYYY-MM-DD), total_amount (number) and items (a list of objects
+with description, qty and rate as printed, before tax). Use null if missing.
 
 """
 
@@ -57,3 +58,56 @@ def extract(name):
 def start(name: str):
 	frappe.has_permission(DOCTYPE, "write", name, throw=True)
 	frappe.enqueue("suraj_pdf.extraction.extract", queue="long", name=name)
+
+
+@frappe.whitelist(methods=["POST"])
+def create_purchase_invoice(name: str):
+	frappe.has_permission(DOCTYPE, "read", name, throw=True)
+	doc = frappe.get_doc(DOCTYPE, name)
+	if doc.status != "Extracted":
+		frappe.throw(_("Extract the data first."))
+
+	supplier = frappe.db.get_value("Supplier", {"supplier_name": doc.supplier_name})
+	if not supplier:
+		frappe.throw(_("Create a Supplier named {0} first.").format(doc.supplier_name))
+
+	if not doc.invoice_number:
+		frappe.throw(_("Invoice number is missing."))
+	existing = frappe.db.get_value(
+		"Purchase Invoice",
+		{"supplier": supplier, "bill_no": doc.invoice_number, "docstatus": ["<", 2]},
+	)
+	if existing:
+		frappe.throw(_("Purchase Invoice {0} already exists.").format(existing))
+
+	items = json.loads(doc.extracted_json or "{}").get("items")
+	if not items:
+		frappe.throw(_("No line items found. Click Extract Data again."))
+
+	company = frappe.defaults.get_user_default("Company")
+	if not company:
+		frappe.throw(_("Set a default Company in Global Defaults."))
+
+	invoice = frappe.new_doc("Purchase Invoice")
+	invoice.company = company
+	invoice.supplier = supplier
+	invoice.bill_no = doc.invoice_number
+	invoice.bill_date = doc.invoice_date
+	expense_account = frappe.get_cached_value("Company", company, "default_expense_account")
+	for item in items:
+		description = item.get("description") or "Item"
+		invoice.append(
+			"items",
+			{
+				"item_name": description[:140],
+				"description": description,
+				"qty": flt(item.get("qty")) or 1,
+				"rate": flt(item.get("rate")),
+				"uom": "Nos",
+				"conversion_factor": 1,
+				"expense_account": expense_account,
+			},
+		)
+	invoice.set_missing_values()
+	invoice.insert()
+	return invoice.name
