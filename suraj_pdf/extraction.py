@@ -194,3 +194,106 @@ def get_supplier_group():
 	if not group:
 		frappe.throw(_("Create a non-group Supplier Group first."))
 	return group
+
+
+@frappe.whitelist(methods=["POST"])
+def create_purchase_receipt(name: str):
+	frappe.has_permission(DOCTYPE, "read", name, throw=True)
+	doc = frappe.get_doc(DOCTYPE, name)
+	if doc.status != "Extracted":
+		frappe.throw(_("Extract the data first."))
+
+	supplier = frappe.db.get_value("Supplier", {"supplier_name": doc.supplier_name})
+	if not supplier:
+		frappe.throw(_("Create a Supplier named {0} first.").format(doc.supplier_name))
+	if not doc.invoice_number:
+		frappe.throw(_("Invoice number is missing."))
+	existing = frappe.db.get_value(
+		"Purchase Receipt",
+		{"supplier": supplier, "supplier_delivery_note": doc.invoice_number, "docstatus": ["<", 2]},
+	)
+	if existing:
+		frappe.throw(_("Purchase Receipt {0} already exists.").format(existing))
+
+	data = json.loads(doc.extracted_json or "{}")
+	items = data.get("items")
+	if not items:
+		frappe.throw(_("No line items found. Click Extract Data again."))
+
+	company = frappe.defaults.get_user_default("Company")
+	if not company:
+		frappe.throw(_("Set a default Company in Global Defaults."))
+	warehouse = get_warehouse(company)
+	if not warehouse:
+		frappe.throw(_("No warehouse found for {0}. Create a Warehouse first.").format(company))
+
+	receipt = frappe.new_doc("Purchase Receipt")
+	receipt.company = company
+	receipt.supplier = supplier
+	receipt.supplier_delivery_note = doc.invoice_number
+	for item in items:
+		description = item.get("description") or "Item"
+		receipt.append(
+			"items",
+			{
+				"item_code": get_stock_item(description),
+				"item_name": description[:140],
+				"description": description,
+				"qty": flt(item.get("qty")) or 1,
+				"rate": flt(item.get("rate")),
+				"uom": "Nos",
+				"conversion_factor": 1,
+				"warehouse": warehouse,
+			},
+		)
+	tax_total = flt(data.get("tax_total"))
+	if tax_total:
+		tax_account = get_tax_account(company)
+		if not tax_account:
+			frappe.throw(_("No tax account found for {0}. Create an Account of type Tax.").format(company))
+		receipt.append(
+			"taxes",
+			{
+				"charge_type": "Actual",
+				"account_head": tax_account,
+				"description": "Tax (from invoice PDF)",
+				"tax_amount": tax_total,
+				"category": "Total",
+				"add_deduct_tax": "Add",
+			},
+		)
+	receipt.set_missing_values()
+	receipt.insert()
+	if doc.total_amount and abs(flt(receipt.grand_total) - flt(doc.total_amount)) > 0.05:
+		receipt.add_comment(
+			"Comment",
+			_("Total on the PDF is {0} but this draft totals {1}. Please check.").format(
+				doc.total_amount, receipt.grand_total
+			),
+		)
+	return receipt.name
+
+
+def get_stock_item(description):
+	name = description[:130] + " (Stock)"
+	item = frappe.db.get_value("Item", name)
+	if item:
+		return item
+	new_item = frappe.new_doc("Item")
+	new_item.item_code = name
+	new_item.item_name = name
+	new_item.item_group = frappe.db.get_single_value("Stock Settings", "item_group") or "All Item Groups"
+	new_item.stock_uom = "Nos"
+	new_item.is_stock_item = 1
+	new_item.insert()
+	return new_item.name
+
+
+def get_warehouse(company):
+	default = frappe.db.get_single_value("Stock Settings", "default_warehouse")
+	if default and frappe.db.get_value("Warehouse", default, "company") == company:
+		return default
+	filters = {"company": company, "is_group": 0, "disabled": 0}
+	return frappe.db.get_value("Warehouse", {**filters, "name": ["like", "Stores%"]}) or frappe.db.get_value(
+		"Warehouse", filters
+	)

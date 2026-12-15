@@ -36,6 +36,15 @@ frappe.ui.form.on("Invoice PDF", {
 					callback: (r) => frappe.set_route("Form", "Purchase Invoice", r.message),
 				});
 			});
+
+			frm.add_custom_button(__("Create Purchase Receipt"), () => {
+				frappe.call({
+					method: "suraj_pdf.extraction.create_purchase_receipt",
+					args: { name: frm.doc.name },
+					freeze: true,
+					callback: (r) => frappe.set_route("Form", "Purchase Receipt", r.message),
+				});
+			});
 		}
 
 		frm.add_custom_button(__("Extract Data"), () => {
