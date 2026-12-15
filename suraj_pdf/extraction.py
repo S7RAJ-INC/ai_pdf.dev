@@ -157,3 +157,31 @@ def get_tax_account(company):
 	return frappe.db.get_value(
 		"Account", {"company": company, "account_type": "Tax", "is_group": 0, "disabled": 0}
 	)
+
+
+@frappe.whitelist(methods=["POST"])
+def create_supplier(name: str):
+	frappe.has_permission("Supplier", "create", throw=True)
+	frappe.has_permission(DOCTYPE, "read", name, throw=True)
+	supplier_name = (frappe.db.get_value(DOCTYPE, name, "supplier_name") or "").strip()
+	if not supplier_name:
+		frappe.throw(_("No supplier name was extracted."))
+	existing = frappe.db.get_value("Supplier", {"supplier_name": supplier_name})
+	if existing:
+		return existing
+	supplier = frappe.new_doc("Supplier")
+	supplier.supplier_name = supplier_name
+	supplier.supplier_type = "Company"
+	supplier.supplier_group = get_supplier_group()
+	supplier.insert()
+	return supplier.name
+
+
+def get_supplier_group():
+	default = frappe.db.get_single_value("Buying Settings", "supplier_group")
+	if default and not frappe.db.get_value("Supplier Group", default, "is_group"):
+		return default
+	group = frappe.db.get_value("Supplier Group", {"is_group": 0})
+	if not group:
+		frappe.throw(_("Create a non-group Supplier Group first."))
+	return group

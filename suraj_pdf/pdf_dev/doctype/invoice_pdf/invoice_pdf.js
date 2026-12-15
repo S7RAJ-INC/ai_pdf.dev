@@ -8,6 +8,25 @@ frappe.ui.form.on("Invoice PDF", {
 	refresh(frm) {
 		if (frm.is_new() || !frm.doc.pdf_file) return;
 
+		if (frm.doc.status === "Extracted" && frm.doc.supplier_name) {
+			frappe.db
+				.get_value("Supplier", { supplier_name: frm.doc.supplier_name }, "name")
+				.then((r) => {
+					if (r.message && r.message.name) return;
+					frm.add_custom_button(__("Create Supplier"), () => {
+						frappe.call({
+							method: "suraj_pdf.extraction.create_supplier",
+							args: { name: frm.doc.name },
+							freeze: true,
+							callback: () => {
+								frappe.show_alert(__("Supplier created"));
+								frm.reload_doc();
+							},
+						});
+					});
+				});
+		}
+
 		if (frm.doc.status === "Extracted") {
 			frm.add_custom_button(__("Create Purchase Invoice"), () => {
 				frappe.call({
